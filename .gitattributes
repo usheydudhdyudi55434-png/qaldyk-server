@@ -1,0 +1,10 @@
+# Files that run or are parsed on Linux keep LF endings even in a Windows checkout
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.alloy text eol=lf
+*.j2 text eol=lf
+Dockerfile text eol=lf
+Vagrantfile text eol=lf
