@@ -1,0 +1,111 @@
+# Alert rules for the application itself; firing alerts show under Alerting -> Alert rules
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: qaldyq-app
+    folder: Qaldyq
+    interval: 1m
+    rules:
+      # A blackbox probe of any page fails: the site is down for residents
+      - uid: qaldyq-site-down
+        title: Сайт қолжетімсіз
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: min(probe_success{job="blackbox-http"})
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+        for: 1m
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: Qaldyq сайтының бір немесе бірнеше беті 200 жауабын қайтармай тұр
+          description: Blackbox exporter тексерісі сәтсіз. /healthz/ бетін және django контейнерінің логын қараңыз.
+
+      # More than 5% of requests end with a server error
+      - uid: qaldyq-high-5xx
+        title: Сервер қателері көп (5xx)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: >-
+                (sum(rate(qaldyk_http_requests_total{status=~"5.."}[5m]))
+                / sum(rate(qaldyk_http_requests_total[5m])) * 100) or vector(0)
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [5]
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: Сұраныстардың 5%-дан астамы 5xx қатесімен аяқталып жатыр
+          description: Grafana-дағы «Qaldyq қосымшасы» дашбордының Логтар бөлімінен Traceback іздеңіз.
+
+      # The slowest 5% of requests take more than two seconds
+      - uid: qaldyq-slow-responses
+        title: Жауап уақыты ұзақ (p95 > 2 с)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: >-
+                histogram_quantile(0.95,
+                sum by (le) (rate(qaldyk_http_request_duration_seconds_bucket[5m]))) or vector(0)
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2]
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: Сұраныстардың 95-перцентилі 2 секундтан ұзақ
+          description: «Ең баяу маршруттар (p95)» панелінен қай бет баяулағанын қараңыз.

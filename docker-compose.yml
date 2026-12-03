@@ -1,3 +1,6 @@
+# Fixed project name: volume names and the log collector's filter depend on it
+name: qaldyk-server
+
 services:
   postgres:
     image: postgres:18
@@ -18,12 +21,18 @@ services:
       - postgres_data:/var/lib/postgresql
 
   django:
-    build: .
+    build: &app-build
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    # Tagged with the commit, so a deploy can roll back to the previous image
+    image: qaldyk-server-django:${APP_VERSION:-dev}
     container_name: qaldyk-django
     ports:
       - "8000:8000"
     environment: &app-env
       # Read from .env next to this file (kept out of git)
+      APP_VERSION: ${APP_VERSION:-dev}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -43,18 +52,26 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
 
   # Residents report problems through Telegram; polls the Bot API, needs no public address
   telegram-bot:
-    build: .
+    # Same image as django; the second build is served from the cache
+    build: *app-build
+    image: qaldyk-server-django:${APP_VERSION:-dev}
     container_name: qaldyk-telegram-bot
     command: ["python", "manage.py", "run_telegram_bot"]
     environment: *app-env
     volumes:
       - media_data:/app/media
+    # The image's health check probes the web server, which this container does not run
+    healthcheck:
+      disable: true
     depends_on:
       postgres:
         condition: service_healthy
+      django:
+        condition: service_started
     restart: unless-stopped
 
   # Permanent public address through a named Cloudflare Tunnel; the token lives in .env
@@ -92,10 +109,23 @@ services:
       - /dev/disk:/dev/disk:ro
     restart: unless-stopped
 
-  # Scrapes cAdvisor every 5 s and stores the time series
+  # Checks from outside the app that the site answers, and how fast
+  blackbox:
+    image: prom/blackbox-exporter:v0.29.1
+    container_name: qaldyk-blackbox
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    restart: unless-stopped
+
+  # Scrapes cAdvisor, the Django app and the blackbox probes every 5 s and stores the time series
   prometheus:
     image: prom/prometheus:v3.15.1
     container_name: qaldyk-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
     ports:
       - "9090:9090"
     volumes:
@@ -103,6 +133,37 @@ services:
       - prometheus_data:/prometheus
     depends_on:
       - cadvisor
+      - blackbox
+    restart: unless-stopped
+
+  # Stores the logs of every container; Grafana queries it with LogQL
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: qaldyk-loki
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    restart: unless-stopped
+
+  # Reads each container's output from Docker and ships it to Loki
+  alloy:
+    image: grafana/alloy:v1.22.0
+    container_name: qaldyk-alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    ports:
+      # Alloy's own UI, for this machine only
+      - "127.0.0.1:12345:12345"
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - loki
     restart: unless-stopped
 
   # Dashboards and alerts; everything under ./grafana is loaded on startup
@@ -117,6 +178,7 @@ services:
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+      - loki
     restart: unless-stopped
 
 volumes:
@@ -124,3 +186,5 @@ volumes:
   postgres_data:
   prometheus_data:
   grafana_data:
+  loki_data:
+  alloy_data:
