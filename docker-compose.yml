@@ -19,6 +19,8 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+    # Comes back after a reboot together with the services that need it
+    restart: unless-stopped
 
   django:
     build: &app-build
