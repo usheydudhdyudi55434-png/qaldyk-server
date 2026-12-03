@@ -31,6 +31,8 @@ TUNNEL_HOST = os.environ.get('TUNNEL_HOST', '').strip()
 ALLOWED_HOSTS = [
     "127.0.0.1",
     "localhost",
+    # Service name inside the Docker network: Prometheus and the blackbox probe use it
+    "django",
     *([TUNNEL_HOST] if TUNNEL_HOST else []),
 ]
 
@@ -57,6 +59,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so the measured time covers every other middleware too
+    'qaldyk.monitoring.PrometheusMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'sensor.middleware.LanguageMiddleware',
@@ -92,14 +96,15 @@ WSGI_APPLICATION = 'qaldyk.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# Defaults match docker-compose.yml; CI points HOST at its own PostgreSQL service
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'qaldyk_db',
-        'USER': 'qaldyk_user',
+        'NAME': os.environ.get('POSTGRES_DB', 'qaldyk_db'),
+        'USER': os.environ.get('POSTGRES_USER', 'qaldyk_user'),
         'PASSWORD': os.environ['POSTGRES_PASSWORD'],
-        'HOST': 'postgres',
-        'PORT': '5432',
+        'HOST': os.environ.get('POSTGRES_HOST', 'postgres'),
+        'PORT': os.environ.get('POSTGRES_PORT', '5432'),
     },
 }
 
@@ -196,5 +201,34 @@ PUSH_SYNC = False
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+    },
+}
+
+
+# Logging
+# One line per event on stderr; Grafana Alloy ships the container output to Loki,
+# where the level= and logger= fields can be filtered on
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'plain': {
+            'format': 'level=%(levelname)s logger=%(name)s msg="%(message)s"',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'plain',
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': os.environ.get('DJANGO_LOG_LEVEL', 'INFO'),
+    },
+    'loggers': {
+        # runserver's access log goes through the same format instead of its own
+        'django.server': {'handlers': [], 'level': 'INFO', 'propagate': True},
     },
 }
