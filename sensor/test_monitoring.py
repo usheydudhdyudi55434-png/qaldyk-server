@@ -63,7 +63,9 @@ class MetricsTests(TestCase):
 
         self.assertIn('route="/login/"', body)
         self.assertIn('route="/c/<int:pk>/"', body)
-        self.assertNotIn("999999", body)
+        # Тек белгілерді тексереміз: сандық мәндерде (мысалы,
+        # process_cpu_seconds_total 1.3599999999999999) бұл цифрлар кездейсоқ болуы мүмкін.
+        self.assertNotRegex(body, r'route="[^"]*999999')
 
     def test_unknown_urls_share_one_label(self):
         self.client.get("/no-such-page-12345/")
