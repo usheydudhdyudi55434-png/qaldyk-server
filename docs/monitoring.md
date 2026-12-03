@@ -102,6 +102,79 @@ Grafana → **Alerting → Alert rules → Qaldyq** бумасында.
 | 09:55:05 | `docker compose start django` |
 | 09:55:30 | Firing → Normal |
 
+## Қосымшаның мониторингі
+
+Контейнер ресурстарынан бөлек, қосымшаның өзі де бақыланады.
+
+```
+                      ┌────────────────────┐   /metrics (5 с)
+ Prometheus ─────────►│ django             │◄──────────── сұраныстар, уақыт, қателер,
+     │                │  /healthz/         │              контейнерлер, өтініштер
+     │   /probe       └────────────────────┘
+     └──────► blackbox-exporter ──► GET /healthz/, /, /login/  (15 с)
+
+ Docker (stdout/stderr) ──► Alloy ──► Loki ◄── Grafana: Логтар, Explore
+```
+
+### Метрикалар (`qaldyk/monitoring.py`)
+
+| Метрика | Түрі | Белгілері | Мағынасы |
+|---|---|---|---|
+| `qaldyk_http_requests_total` | counter | `method`, `route`, `status` | Өңделген сұраныстар (статика мен `/metrics`-тен басқа) |
+| `qaldyk_http_request_duration_seconds` | histogram | `method`, `route` | Сұранысты өңдеу уақыты |
+| `qaldyk_http_requests_in_progress` | gauge | — | Қазір өңделіп жатқан сұраныстар |
+| `qaldyk_http_exceptions_total` | counter | `route`, `exception` | View ішіндегі өңделмеген ерекше жағдайлар |
+| `qaldyk_app_info` | gauge | `version` | Жұмыс істеп тұрған коммит |
+| `qaldyk_containers` | gauge | — | Тіркелген қоқыс контейнерлері |
+| `qaldyk_resident_requests` | gauge | `status` | Тұрғын өтініштері күйі бойынша |
+| `probe_success`, `probe_duration_seconds` | blackbox | `instance` | Беттің қолжетімділігі және жауап уақыты |
+
+`route` белгісінде нақты жол емес, URL үлгісі тұрады (`/dashboard/requests/<int:pk>/`),
+сондықтан уақыт қатарларының саны өспейді. Белгісіз URL-дер `<unmatched>` болып біріктіріледі.
+
+`/metrics` тек жеке желіден (Docker желісі, localhost) ашылады. Cloudflare немесе
+басқа прокси арқылы келген сұранысқа (`CF-Connecting-IP`, `X-Forwarded-For`) 404 қайтады.
+
+`/healthz/` дерекқорға `SELECT 1` жібереді: бәрі дұрыс болса 200 және
+`{"status": "ok", "database": "ok", "version": "<commit>"}`, дерекқор жауап бермесе 503.
+Оны Docker `HEALTHCHECK`, blackbox, CI smoke-тесті және Ansible орналастыруы қолданады.
+
+### Дашборд: «Qaldyq қосымшасы»
+
+http://localhost:3000/d/qaldyq-app
+
+| Бөлім | Панельдер |
+|---|---|
+| Қолжетімділік | Сайт күйі, 24 сағаттық қолжетімділік (SLA), жауап уақыты, сұраныстар/сек, 5xx үлесі, нұсқа |
+| Сұраныстар және жауап уақыты | Маршрут бойынша, жауап коды бойынша, p50/p95/p99, ең баяу маршруттар, қателер, параллель сұраныстар |
+| Жүйе деректері | Контейнерлер саны, жаңа өтініштер, өтініштер күйі бойынша |
+| Логтар (Loki) | Сервис бойынша лог көлемі, ERROR және Traceback саны, логтар терезесі («Іздеу» сүзгісімен) |
+
+### Логтар
+
+Alloy (`alloy/config.alloy`) Docker сокеті арқылы `qaldyk-server` жобасының барлық
+контейнерлерін тауып, олардың шығысын Loki-ге жібереді. Әр жолға белгілер қосылады:
+
+| Белгі | Мысал |
+|---|---|
+| `service` | `django`, `postgres`, `telegram-bot` |
+| `container` | `qaldyk-django` |
+| `stream` | `stdout`, `stderr` |
+| `level` | `INFO`, `WARNING`, `ERROR` (Django логтарынан) |
+
+Django логтары бір форматта жазылады: `level=ERROR logger=django.request Internal Server Error: /...`.
+Prometheus, blackbox және Docker әр бірнеше секунд сайын шақыратын `/metrics` пен
+`/healthz/` сұраныстарының сәтті жолдары логқа жазылмайды (`SkipProbeRequests` сүзгісі),
+сәтсіздері жазылады. Loki логтарды 7 күн сақтайды (`loki/loki.yml`, `retention_period`).
+
+### Қосымша ескертулері (`app-alerts.yml`)
+
+| Ереже | Шарт | Күту уақыты | Деңгейі |
+|---|---|---|---|
+| Сайт қолжетімсіз | Кез келген blackbox тексерісі сәтсіз | 1 минут | critical |
+| Сервер қателері көп (5xx) | Сұраныстардың 5%-дан астамы 5xx | 5 минут | warning |
+| Жауап уақыты ұзақ | p95 > 2 секунд | 5 минут | warning |
+
 ## Шектеулер
 
 - **Docker Desktop (Windows):** cAdvisor желі мен диск метрикаларын әр контейнер
