@@ -39,3 +39,28 @@
     name: chrony
     state: started
     enabled: true
+
+- name: Swap файлы бар ма
+  ansible.builtin.stat:
+    path: /swapfile
+  register: common_swapfile
+
+- name: Swap файлын жасау ({{ common_swap_size_mb }} МБ)
+  ansible.builtin.shell: |
+    set -e
+    fallocate -l {{ common_swap_size_mb }}M /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+  when:
+    - common_swap_size_mb | int > 0
+    - not common_swapfile.stat.exists
+    - ansible_facts['swaptotal_mb'] | int == 0
+  register: common_swap_created
+  changed_when: true
+
+- name: Swap қайта жүктегеннен кейін де қосылсын
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: /swapfile none swap sw 0 0
+  when: common_swapfile.stat.exists or common_swap_created is changed
