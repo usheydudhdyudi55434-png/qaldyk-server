@@ -1,0 +1,12 @@
+# Deploys one commit to a server that site.yml has already prepared.
+# Rolls back to the previous commit if the new one does not become healthy.
+#   ansible-playbook playbooks/deploy.yml -e qaldyk_version=<commit|branch|tag>
+- name: Qaldyq жаңа нұсқасын орналастыру
+  hosts: qaldyk
+  become: false
+
+  tasks:
+    - name: Орналастыру қадамдары
+      ansible.builtin.include_role:
+        name: qaldyk
+        tasks_from: deploy

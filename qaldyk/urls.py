@@ -26,6 +26,8 @@ from sensor.resident_views import (
 from sensor import app_views, data_views, manage_views, scan_views, wallet_views
 from sensor.views import dashboard, DispatcherLoginView
 
+from . import monitoring
+
 
 admin.site.site_header = _("Qaldyq әкімшілік панелі")
 admin.site.site_title = "Qaldyq"
@@ -33,6 +35,9 @@ admin.site.index_title = _("Басқару")
 
 
 urlpatterns = [
+    # Health check for Docker and the blackbox probe; metrics for Prometheus
+    path('healthz/', monitoring.healthz, name='healthz'),
+    path('metrics', monitoring.metrics, name='metrics'),
     path('admin/', admin.site.urls),
     # Language switch from the header, and the strings the front-end scripts need
     path('i18n/', include('django.conf.urls.i18n')),

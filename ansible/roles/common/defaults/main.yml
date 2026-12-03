@@ -1,0 +1,14 @@
+# Server time zone; logs and Grafana then show Almaty time
+common_timezone: Asia/Almaty
+
+# The full stack with monitoring needs about 3 GB; a swap file keeps an image
+# build from thrashing a small VM. Set to 0 to skip
+common_swap_size_mb: 2048
+
+common_packages:
+  - ca-certificates
+  - curl
+  - git
+  - chrony
+  - htop
+  - python3

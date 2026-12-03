@@ -1,0 +1,12 @@
+# Used by the deploy job of the CI/CD pipeline: the self-hosted runner lives on the
+# test VM itself, so Ansible acts on the local machine without SSH
+all:
+  children:
+    qaldyk:
+      hosts:
+        localhost:
+          ansible_connection: local
+          ansible_python_interpreter: /usr/bin/python3
+          qaldyk_user: baqytnurdevops
+          qaldyk_app_dir: /home/baqytnurdevops/projects/qaldyk-server
+          qaldyk_repo_url: git@github.com:usheydudhdyudi55434-png/qaldyk-server.git

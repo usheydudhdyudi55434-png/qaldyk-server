@@ -1,0 +1,163 @@
+# Deploys qaldyk_version: check out the commit, build the image tagged with it,
+# restart the stack, migrate and wait until /healthz/ reports that commit.
+# Anything failing on the way puts the previous commit back.
+
+- name: Орналастыру ({{ qaldyk_version }})
+  become: "{{ ansible_facts['user_id'] != qaldyk_user }}"
+  become_user: "{{ qaldyk_user }}"
+  block:
+    # The running container's image tag is the truth; the checkout can differ
+    # after an interrupted deploy. Fall back to the checkout on a first install.
+    - name: Қазір жұмыс істеп тұрған нұсқа
+      ansible.builtin.shell: |
+        tag=$(docker inspect -f '{{ '{{' }}.Config.Image{{ '}}' }}' qaldyk-django 2>/dev/null | sed -n 's/^qaldyk-server-django://p')
+        if echo "$tag" | grep -Eq '^[0-9a-f]{40}$'; then echo "$tag"; else git rev-parse HEAD; fi
+      args:
+        chdir: "{{ qaldyk_app_dir }}"
+      register: qaldyk_previous
+      changed_when: false
+
+    - name: Кодты {{ qaldyk_version }} нұсқасына ауыстыру
+      ansible.builtin.git:
+        repo: "{{ qaldyk_repo_url }}"
+        dest: "{{ qaldyk_app_dir }}"
+        version: "{{ qaldyk_version }}"
+        accept_newhostkey: true
+        force: false
+      register: qaldyk_checkout
+
+    - name: Нұсқаны белгілеу
+      ansible.builtin.set_fact:
+        qaldyk_new: "{{ qaldyk_checkout.after }}"
+        qaldyk_old: "{{ qaldyk_previous.stdout }}"
+
+    - name: Жаңа нұсқаны іске қосу
+      block:
+        - name: APP_VERSION-ды .env-ке жазу (қолмен docker compose up та осы образды алады)
+          ansible.builtin.lineinfile:
+            path: "{{ qaldyk_app_dir }}/.env"
+            regexp: "^APP_VERSION="
+            line: "APP_VERSION={{ qaldyk_new }}"
+
+        - name: Docker образын құрастыру
+          ansible.builtin.command: docker compose build
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          changed_when: true
+
+        - name: Сервистерді жаңарту
+          ansible.builtin.command: docker compose up -d --remove-orphans
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          register: qaldyk_up
+          changed_when: "'Recreated' in qaldyk_up.stderr or 'Started' in qaldyk_up.stderr"
+
+        # Bind-mounted configs: compose does not notice a changed file, so restart by hand
+        - name: Қай мониторинг конфигтері өзгерді
+          ansible.builtin.command: >-
+            git diff --name-only {{ qaldyk_old }} {{ qaldyk_new }} --
+            prometheus loki alloy blackbox grafana/provisioning
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          register: qaldyk_changed_configs
+          changed_when: false
+
+        - name: Конфигі өзгерген сервистерді қайта іске қосу
+          ansible.builtin.command: docker compose restart {{ qaldyk_restart | join(' ') }}
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          vars:
+            qaldyk_restart: >-
+              {{ qaldyk_changed_configs.stdout_lines
+                 | map('regex_replace', '^([a-z]+)/.*$', '\1')
+                 | unique | list }}
+          when: qaldyk_restart | length > 0
+          changed_when: true
+
+        - name: Дерекқор миграциялары
+          ansible.builtin.command: docker compose exec -T django python manage.py migrate --noinput
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          register: qaldyk_migrate
+          retries: 5
+          delay: 5
+          until: qaldyk_migrate.rc == 0
+          changed_when: "'Applying' in qaldyk_migrate.stdout"
+
+        - name: /healthz/ жаңа нұсқаны көрсеткенше күту
+          ansible.builtin.uri:
+            url: "{{ qaldyk_health_url }}"
+            return_content: true
+          register: qaldyk_health
+          retries: "{{ qaldyk_health_retries }}"
+          delay: "{{ qaldyk_health_delay }}"
+          until: >-
+            qaldyk_health.status == 200
+            and qaldyk_health.json is defined
+            and qaldyk_health.json.version == qaldyk_new
+
+      rescue:
+        - name: Қате болды, алдыңғы нұсқаға қайтару ({{ qaldyk_old[:7] }})
+          ansible.builtin.git:
+            repo: "{{ qaldyk_repo_url }}"
+            dest: "{{ qaldyk_app_dir }}"
+            version: "{{ qaldyk_old }}"
+            force: false
+
+        - name: Алдыңғы APP_VERSION
+          ansible.builtin.lineinfile:
+            path: "{{ qaldyk_app_dir }}/.env"
+            regexp: "^APP_VERSION="
+            line: "APP_VERSION={{ qaldyk_old }}"
+
+        # The previous release's image is kept under its commit tag, so going back
+        # needs no rebuild and no network; build only if that image is gone
+        - name: Алдыңғы нұсқаның образы сақталған ба
+          ansible.builtin.command: docker image inspect qaldyk-server-django:{{ qaldyk_old }}
+          register: qaldyk_old_image
+          changed_when: false
+          failed_when: false
+
+        - name: Алдыңғы нұсқаны қайта көтеру
+          ansible.builtin.command: >-
+            docker compose up -d --remove-orphans
+            {{ '--no-build' if qaldyk_old_image.rc == 0 else '--build' }}
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          changed_when: true
+
+        - name: Алдыңғы нұсқа жауап бергенше күту
+          ansible.builtin.uri:
+            url: "{{ qaldyk_health_url }}"
+            return_content: true
+          register: qaldyk_rollback_health
+          retries: "{{ qaldyk_health_retries }}"
+          delay: "{{ qaldyk_health_delay }}"
+          until: >-
+            qaldyk_rollback_health.status == 200
+            and qaldyk_rollback_health.json is defined
+            and qaldyk_rollback_health.json.version == qaldyk_old
+
+        - name: Орналастыру сәтсіз аяқталды
+          ansible.builtin.fail:
+            msg: >-
+              {{ qaldyk_new[:7] }} нұсқасы іске қосылмады ({{ ansible_failed_task.name }}),
+              {{ qaldyk_old[:7] }} нұсқасы қайтарылды және жұмыс істеп тұр.
+              Себебін көру үшін: docker compose logs django
+
+    - name: Ескі образдарды тазалау ({{ qaldyk_keep_images }} соңғысы қалады)
+      ansible.builtin.shell: |
+        set -o pipefail
+        docker image ls qaldyk-server-django --format '{{ '{{' }}.Tag{{ '}}' }}' \
+          | grep -vx -e '{{ qaldyk_new }}' -e '{{ qaldyk_old }}' -e '<none>' \
+          | tail -n +{{ qaldyk_keep_images | int + 1 }} \
+          | xargs -r -I{} docker image rm qaldyk-server-django:{}
+        docker image prune -f
+      args:
+        executable: /bin/bash
+      register: qaldyk_prune
+      changed_when: "'Untagged' in qaldyk_prune.stdout or 'deleted' in qaldyk_prune.stdout | lower"
+
+    - name: Нәтиже
+      ansible.builtin.debug:
+        msg: "Орналастырылды: {{ qaldyk_new[:7] }} (бұрын {{ qaldyk_old[:7] }}), денсаулық: {{ qaldyk_health.json.status }}"

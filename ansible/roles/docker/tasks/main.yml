@@ -1,0 +1,39 @@
+# Docker Engine, Compose v2 and Buildx from the Ubuntu archive.
+# A server that already has Docker (from any source) is left as it is, so a
+# running stack is never restarted by a package swap.
+
+- name: Docker бұрыннан бар ма
+  ansible.builtin.command: docker --version
+  register: docker_present
+  changed_when: false
+  failed_when: false
+
+- name: Docker, Compose және Buildx орнату
+  ansible.builtin.apt:
+    name:
+      - docker.io
+      - docker-compose-v2
+      - docker-buildx
+    state: present
+  when: docker_present.rc != 0
+
+- name: Docker Compose v2 бар екенін тексеру
+  ansible.builtin.command: docker compose version
+  changed_when: false
+
+- name: Docker қызметі қосулы тұрсын
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Қолданушыны docker тобына қосу
+  ansible.builtin.user:
+    name: "{{ docker_user | default(qaldyk_user) | default(ansible_user) }}"
+    groups: docker
+    append: true
+  register: docker_group
+
+- name: Топ өзгерісі келесі SSH сессиясында күшіне енсін
+  ansible.builtin.meta: reset_connection
+  when: docker_group is changed

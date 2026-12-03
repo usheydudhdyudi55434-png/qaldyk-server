@@ -1,0 +1,3 @@
+# Tools for tests and CI on top of the runtime dependencies
+-r requirements.txt
+coverage[toml]==7.18.0

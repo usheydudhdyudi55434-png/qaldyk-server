@@ -1,0 +1,27 @@
+# Keep secrets, local state and tooling out of the image and the build context
+.env
+.env.*
+!.env.example
+.git
+.github
+.venv
+.vscode
+.idea
+__pycache__/
+*.py[cod]
+*.log
+media/
+db.sqlite3
+
+# Infrastructure and docs are not needed to run the application
+ansible/
+vagrant/
+Vagrantfile
+docs/
+grafana/
+prometheus/
+loki/
+alloy/
+blackbox/
+scripts/
+*.md

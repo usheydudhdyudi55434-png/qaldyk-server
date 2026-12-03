@@ -8,6 +8,46 @@ scrape_configs:
     static_configs:
       - targets: ["cadvisor:8080"]
 
+  # Requests, response times and errors counted inside the Django app
+  - job_name: "django"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["django:8000"]
+
+  # Availability and response time of the site, checked from outside the app
+  - job_name: "blackbox-http"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - http://django:8000/healthz/
+          - http://django:8000/
+          - http://django:8000/login/
+    relabel_configs:
+      # The probed URL becomes the "instance" label; the request goes to the exporter
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # The exporter's own health
+  - job_name: "blackbox"
+    static_configs:
+      - targets: ["blackbox:9115"]
+
+  # Log pipeline health
+  - job_name: "loki"
+    static_configs:
+      - targets: ["loki:3100"]
+
+  - job_name: "alloy"
+    static_configs:
+      - targets: ["alloy:12345"]
+
   # Prometheus' own health, so a broken scrape is visible too
   - job_name: "prometheus"
     static_configs:

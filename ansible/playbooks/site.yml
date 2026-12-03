@@ -1,0 +1,11 @@
+# Prepares a fresh Ubuntu server for Qaldyq and deploys it:
+# base packages and time sync, Docker, the code, .env and the running stack.
+# Safe to run again: every step only changes what differs.
+- name: Qaldyq серверін дайындау және орналастыру
+  hosts: qaldyk
+  become: true
+
+  roles:
+    - role: common
+    - role: docker
+    - role: qaldyk

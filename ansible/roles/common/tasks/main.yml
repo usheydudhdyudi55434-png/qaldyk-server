@@ -1,0 +1,66 @@
+# Base packages, time zone and reliable time sync.
+# A VM that was paused keeps its old clock; TLS to Docker Hub and GitHub then fails
+# with "certificate is not yet valid". chrony with makestep fixes such a jump at once.
+
+- name: Пакеттер тізімін жаңарту
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Негізгі пакеттерді орнату
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+
+- name: Қазіргі уақыт белдеуін оқу
+  ansible.builtin.command: timedatectl show --property=Timezone --value
+  register: common_current_tz
+  changed_when: false
+
+- name: Уақыт белдеуін орнату ({{ common_timezone }})
+  ansible.builtin.command: timedatectl set-timezone {{ common_timezone }}
+  when: common_current_tz.stdout != common_timezone
+  changed_when: true
+
+- name: chrony үлкен уақыт айырмасын кез келген сәтте бірден түзетсін
+  ansible.builtin.copy:
+    dest: /etc/chrony/conf.d/qaldyk.conf
+    content: |
+      # Managed by Ansible (roles/common). Step the clock whenever it is off by more
+      # than one second, not only right after boot, e.g. after the VM was paused.
+      makestep 1 -1
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart chrony
+
+- name: chrony қосулы тұрсын
+  ansible.builtin.service:
+    name: chrony
+    state: started
+    enabled: true
+
+- name: Swap файлы бар ма
+  ansible.builtin.stat:
+    path: /swapfile
+  register: common_swapfile
+
+- name: Swap файлын жасау ({{ common_swap_size_mb }} МБ)
+  ansible.builtin.shell: |
+    set -e
+    fallocate -l {{ common_swap_size_mb }}M /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+  when:
+    - common_swap_size_mb | int > 0
+    - not common_swapfile.stat.exists
+    - ansible_facts['swaptotal_mb'] | int == 0
+  register: common_swap_created
+  changed_when: true
+
+- name: Swap қайта жүктегеннен кейін де қосылсын
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: /swapfile none swap sw 0 0
+  when: common_swapfile.stat.exists or common_swap_created is changed
