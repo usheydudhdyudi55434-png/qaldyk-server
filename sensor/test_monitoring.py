@@ -47,7 +47,8 @@ class MetricsTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_hidden_from_public_addresses(self):
-        response = self.client.get("/metrics", REMOTE_ADDR="203.0.113.7")
+        # A real public address: Python treats the documentation ranges as private
+        response = self.client.get("/metrics", REMOTE_ADDR="8.8.8.8")
 
         self.assertEqual(response.status_code, 404)
 
