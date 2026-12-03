@@ -1,0 +1,15 @@
+[run]
+source =
+    qaldyk
+    sensor
+omit =
+    */migrations/*
+    */tests.py
+    */test_*.py
+    qaldyk/asgi.py
+    qaldyk/wsgi.py
+
+[report]
+show_missing = false
+skip_covered = false
+precision = 1
