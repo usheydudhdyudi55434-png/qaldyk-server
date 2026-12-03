@@ -106,16 +106,39 @@
             regexp: "^APP_VERSION="
             line: "APP_VERSION={{ qaldyk_old }}"
 
+        # The previous release's image is kept under its commit tag, so going back
+        # needs no rebuild and no network; build only if that image is gone
+        - name: Алдыңғы нұсқаның образы сақталған ба
+          ansible.builtin.command: docker image inspect qaldyk-server-django:{{ qaldyk_old }}
+          register: qaldyk_old_image
+          changed_when: false
+          failed_when: false
+
         - name: Алдыңғы нұсқаны қайта көтеру
-          ansible.builtin.command: docker compose up -d --build --remove-orphans
+          ansible.builtin.command: >-
+            docker compose up -d --remove-orphans
+            {{ '--no-build' if qaldyk_old_image.rc == 0 else '--build' }}
           args:
             chdir: "{{ qaldyk_app_dir }}"
           changed_when: true
 
+        - name: Алдыңғы нұсқа жауап бергенше күту
+          ansible.builtin.uri:
+            url: "{{ qaldyk_health_url }}"
+            return_content: true
+          register: qaldyk_rollback_health
+          retries: "{{ qaldyk_health_retries }}"
+          delay: "{{ qaldyk_health_delay }}"
+          until: >-
+            qaldyk_rollback_health.status == 200
+            and qaldyk_rollback_health.json is defined
+            and qaldyk_rollback_health.json.version == qaldyk_old
+
         - name: Орналастыру сәтсіз аяқталды
           ansible.builtin.fail:
             msg: >-
-              {{ qaldyk_new[:7] }} нұсқасы іске қосылмады, {{ qaldyk_old[:7] }} нұсқасы қайтарылды.
+              {{ qaldyk_new[:7] }} нұсқасы іске қосылмады ({{ ansible_failed_task.name }}),
+              {{ qaldyk_old[:7] }} нұсқасы қайтарылды және жұмыс істеп тұр.
               Себебін көру үшін: docker compose logs django
 
     - name: Ескі образдарды тазалау ({{ qaldyk_keep_images }} соңғысы қалады)
