@@ -6,8 +6,12 @@
   become: "{{ ansible_facts['user_id'] != qaldyk_user }}"
   become_user: "{{ qaldyk_user }}"
   block:
-    - name: Қазір орнатылған коммит
-      ansible.builtin.command: git rev-parse HEAD
+    # The running container's image tag is the truth; the checkout can differ
+    # after an interrupted deploy. Fall back to the checkout on a first install.
+    - name: Қазір жұмыс істеп тұрған нұсқа
+      ansible.builtin.shell: |
+        tag=$(docker inspect -f '{{ '{{' }}.Config.Image{{ '}}' }}' qaldyk-django 2>/dev/null | sed -n 's/^qaldyk-server-django://p')
+        if echo "$tag" | grep -Eq '^[0-9a-f]{40}$'; then echo "$tag"; else git rev-parse HEAD; fi
       args:
         chdir: "{{ qaldyk_app_dir }}"
       register: qaldyk_previous
