@@ -1,5 +1,6 @@
 """Tests for the health check and the Prometheus metrics endpoint (qaldyk/monitoring.py)."""
 
+import logging
 from unittest import mock
 
 from django.db.utils import OperationalError
@@ -93,3 +94,24 @@ class MetricsTests(TestCase):
         self.assertIn("qaldyk_containers 1.0", body)
         self.assertIn('qaldyk_resident_requests{status="new"} 1.0', body)
         self.assertIn('qaldyk_resident_requests{status="done"} 0.0', body)
+
+
+class ProbeLogFilterTests(TestCase):
+    def record(self, message, level=logging.INFO, name="django.server"):
+        return logging.LogRecord(name, level, __file__, 1, message, None, None)
+
+    def keeps(self, record):
+        from qaldyk.monitoring import SkipProbeRequests
+
+        return SkipProbeRequests().filter(record)
+
+    def test_drops_successful_probe_requests(self):
+        self.assertFalse(self.keeps(self.record('"GET /metrics HTTP/1.1" 200 7437')))
+        self.assertFalse(self.keeps(self.record('"GET /healthz/ HTTP/1.1" 200 64')))
+
+    def test_keeps_failed_probe_requests(self):
+        self.assertTrue(self.keeps(self.record('"GET /healthz/ HTTP/1.1" 503 61', logging.ERROR)))
+
+    def test_keeps_other_requests_and_loggers(self):
+        self.assertTrue(self.keeps(self.record('"GET /login/ HTTP/1.1" 200 13435')))
+        self.assertTrue(self.keeps(self.record('GET /metrics failed', name="sensor.views")))

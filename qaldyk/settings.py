@@ -214,13 +214,18 @@ LOGGING = {
     'disable_existing_loggers': False,
     'formatters': {
         'plain': {
-            'format': 'level=%(levelname)s logger=%(name)s msg="%(message)s"',
+            'format': 'level=%(levelname)s logger=%(name)s %(message)s',
         },
+    },
+    'filters': {
+        # Prometheus and the health checks call these every few seconds
+        'skip_probes': {'()': 'qaldyk.monitoring.SkipProbeRequests'},
     },
     'handlers': {
         'console': {
             'class': 'logging.StreamHandler',
             'formatter': 'plain',
+            'filters': ['skip_probes'],
         },
     },
     'root': {

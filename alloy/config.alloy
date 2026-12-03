@@ -41,7 +41,7 @@ loki.source.docker "containers" {
   forward_to    = [loki.process.level.receiver]
 }
 
-// Django lines look like: level=ERROR logger=django.request msg="..."
+// Django lines look like: level=ERROR logger=django.request Internal Server Error: /...
 loki.process "level" {
   stage.regex {
     expression = "level=(?P<level>[A-Z]+)"

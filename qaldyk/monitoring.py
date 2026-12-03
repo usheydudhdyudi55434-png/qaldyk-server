@@ -6,6 +6,7 @@ statistics never leave the server.
 """
 
 import ipaddress
+import logging
 import os
 import time
 
@@ -125,6 +126,19 @@ try:
     REGISTRY.register(_collector)
 except ValueError:  # Already registered when the module is reloaded in tests
     pass
+
+
+class SkipProbeRequests(logging.Filter):
+    """Drops successful access-log lines for /metrics and /healthz/, which
+    Prometheus, blackbox and Docker request every few seconds."""
+
+    PROBE_PATHS = ('"GET /metrics ', '"GET /healthz/ ')
+
+    def filter(self, record):
+        if record.name != "django.server" or record.levelno >= logging.WARNING:
+            return True
+        message = record.getMessage()
+        return not any(path in message for path in self.PROBE_PATHS)
 
 
 def _from_inside(request):
