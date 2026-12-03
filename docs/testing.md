@@ -44,7 +44,7 @@ GitHub Actions workflow `main`-ге PR ашылғанда іске қосыла�
 | 3.7 | `ansible-playbook --syntax-check` | `site.yml`, `deploy.yml` | ✅ |
 | 3.8 | Тесттер + coverage | 204 тест өтті (1.1) | ✅ |
 | 3.9 | Smoke-тест | `/healthz/`, `/`, `/login/`, `/admin/login/` = 200 (1.4, 1.5) | ✅ |
-| 3.10 | GitHub-тағы толық іске қосу | Тармақ GitHub-қа жіберілгенде | ⏳ |
+| 3.10 | GitHub-тағы толық іске қосу | PR #5: validate, test, build + smoke-тест — success (run 47165287069); алғашқы іске қосулар 6.11 мен 6.12 ақауларын тапты; deploy тек `main`-ге push кезінде | ✅ |
 
 ## 4. Орналастыру (Ansible)
 
