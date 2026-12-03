@@ -6,7 +6,6 @@ statistics never leave the server.
 """
 
 import ipaddress
-import logging
 import os
 import time
 
@@ -94,6 +93,12 @@ class PrometheusMiddleware:
 class BusinessCollector:
     """Reads a few counts from the database each time Prometheus scrapes."""
 
+    def describe(self):
+        # Lets the registry learn the metric names without calling collect(),
+        # which needs the models and so must not run while Django is starting
+        yield GaugeMetricFamily("qaldyk_containers", "")
+        yield GaugeMetricFamily("qaldyk_resident_requests", "", labels=["status"])
+
     def collect(self):
         # Imported here: the app registry is not ready when this module loads
         from django.db.models import Count
@@ -126,19 +131,6 @@ try:
     REGISTRY.register(_collector)
 except ValueError:  # Already registered when the module is reloaded in tests
     pass
-
-
-class SkipProbeRequests(logging.Filter):
-    """Drops successful access-log lines for /metrics and /healthz/, which
-    Prometheus, blackbox and Docker request every few seconds."""
-
-    PROBE_PATHS = ('"GET /metrics ', '"GET /healthz/ ')
-
-    def filter(self, record):
-        if record.name != "django.server" or record.levelno >= logging.WARNING:
-            return True
-        message = record.getMessage()
-        return not any(path in message for path in self.PROBE_PATHS)
 
 
 def _from_inside(request):

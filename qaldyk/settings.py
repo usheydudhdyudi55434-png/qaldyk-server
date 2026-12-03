@@ -219,7 +219,7 @@ LOGGING = {
     },
     'filters': {
         # Prometheus and the health checks call these every few seconds
-        'skip_probes': {'()': 'qaldyk.monitoring.SkipProbeRequests'},
+        'skip_probes': {'()': 'qaldyk.log_filters.SkipProbeRequests'},
     },
     'handlers': {
         'console': {

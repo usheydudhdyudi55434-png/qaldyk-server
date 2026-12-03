@@ -1,8 +1,11 @@
 """Tests for the health check and the Prometheus metrics endpoint (qaldyk/monitoring.py)."""
 
 import logging
+import subprocess
+import sys
 from unittest import mock
 
+from django.conf import settings
 from django.db.utils import OperationalError
 from django.test import TestCase
 
@@ -102,7 +105,7 @@ class ProbeLogFilterTests(TestCase):
         return logging.LogRecord(name, level, __file__, 1, message, None, None)
 
     def keeps(self, record):
-        from qaldyk.monitoring import SkipProbeRequests
+        from qaldyk.log_filters import SkipProbeRequests
 
         return SkipProbeRequests().filter(record)
 
@@ -112,6 +115,14 @@ class ProbeLogFilterTests(TestCase):
 
     def test_keeps_failed_probe_requests(self):
         self.assertTrue(self.keeps(self.record('"GET /healthz/ HTTP/1.1" 503 61', logging.ERROR)))
+
+    def test_loads_before_django_is_ready(self):
+        # settings.LOGGING imports the filter while Django is still starting; pulling
+        # in models from there once crashed the server on start-up
+        code = "import sys, qaldyk.log_filters; sys.exit('django' in sys.modules)"
+        result = subprocess.run([sys.executable, "-c", code], cwd=settings.BASE_DIR)
+
+        self.assertEqual(result.returncode, 0)
 
     def test_keeps_other_requests_and_loggers(self):
         self.assertTrue(self.keeps(self.record('"GET /login/ HTTP/1.1" 200 13435')))
