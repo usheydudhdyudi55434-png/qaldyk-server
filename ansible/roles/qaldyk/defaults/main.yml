@@ -1,0 +1,24 @@
+# Defaults for the qaldyk role; a host in the inventory or -e can override them
+
+# Where the code comes from and which commit, branch or tag to deploy
+qaldyk_repo_url: https://github.com/usheydudhdyudi55434-png/qaldyk-server.git
+qaldyk_version: main
+
+# Linux user that owns the checkout and runs docker
+qaldyk_user: "{{ ansible_user | default('ubuntu') }}"
+qaldyk_app_dir: "/home/{{ qaldyk_user }}/qaldyk-server"
+
+# Only used when .env does not exist yet; an existing .env is never overwritten.
+# DJANGO_SECRET_KEY and POSTGRES_PASSWORD are generated at random on that first run.
+qaldyk_env:
+  DJANGO_DEBUG: "1"
+  TUNNEL_HOST: ""
+  TELEGRAM_BOT_USERNAME: qaldyk_bot
+
+# How long to wait for /healthz/ to report the new version after a deploy
+qaldyk_health_url: http://127.0.0.1:8000/healthz/
+qaldyk_health_retries: 40
+qaldyk_health_delay: 3
+
+# Images of older releases kept for a quick manual rollback
+qaldyk_keep_images: 3

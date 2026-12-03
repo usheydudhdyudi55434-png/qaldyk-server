@@ -1,0 +1,10 @@
+# Server time zone; logs and Grafana then show Almaty time
+common_timezone: Asia/Almaty
+
+common_packages:
+  - ca-certificates
+  - curl
+  - git
+  - chrony
+  - htop
+  - python3

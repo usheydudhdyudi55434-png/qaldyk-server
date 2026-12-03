@@ -1,0 +1,44 @@
+# First install of Qaldyq on a prepared server: folder, .env, then a normal deploy.
+
+- name: Жоба бумасы
+  ansible.builtin.file:
+    path: "{{ qaldyk_app_dir }}"
+    state: directory
+    owner: "{{ qaldyk_user }}"
+    group: "{{ qaldyk_user }}"
+    mode: "0755"
+
+- name: Кодты алу (бірінші рет)
+  become: true
+  become_user: "{{ qaldyk_user }}"
+  ansible.builtin.git:
+    repo: "{{ qaldyk_repo_url }}"
+    dest: "{{ qaldyk_app_dir }}"
+    version: "{{ qaldyk_version }}"
+    accept_newhostkey: true
+    update: false
+
+- name: .env бар ма
+  ansible.builtin.stat:
+    path: "{{ qaldyk_app_dir }}/.env"
+  register: qaldyk_env_file
+
+- name: .env жасау (құпия кілттер кездейсоқ жасалады)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ qaldyk_app_dir }}/.env"
+    owner: "{{ qaldyk_user }}"
+    group: "{{ qaldyk_user }}"
+    mode: "0600"
+    force: false
+  when: not qaldyk_env_file.stat.exists
+
+- name: .env тек иесіне оқылсын
+  ansible.builtin.file:
+    path: "{{ qaldyk_app_dir }}/.env"
+    owner: "{{ qaldyk_user }}"
+    group: "{{ qaldyk_user }}"
+    mode: "0600"
+
+- name: Орналастыру
+  ansible.builtin.include_tasks: deploy.yml
