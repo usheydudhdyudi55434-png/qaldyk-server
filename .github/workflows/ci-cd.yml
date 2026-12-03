@@ -177,6 +177,8 @@ jobs:
           scripts/ci-env.sh > .env
           APP_VERSION=ci docker compose up -d --no-build postgres django
           scripts/wait-healthy.sh qaldyk-django 120
+          # Дерекқор бос: орналастырудағыдай алдымен миграциялар
+          docker compose exec -T django python manage.py migrate --noinput
           curl -fsS http://localhost:8000/healthz/ | tee healthz.json
           grep -q '"status": "ok"' healthz.json
           for path in / /login/ /admin/login/; do
