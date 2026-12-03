@@ -48,6 +48,28 @@
           register: qaldyk_up
           changed_when: "'Recreated' in qaldyk_up.stderr or 'Started' in qaldyk_up.stderr"
 
+        # Bind-mounted configs: compose does not notice a changed file, so restart by hand
+        - name: Қай мониторинг конфигтері өзгерді
+          ansible.builtin.command: >-
+            git diff --name-only {{ qaldyk_old }} {{ qaldyk_new }} --
+            prometheus loki alloy blackbox grafana/provisioning
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          register: qaldyk_changed_configs
+          changed_when: false
+
+        - name: Конфигі өзгерген сервистерді қайта іске қосу
+          ansible.builtin.command: docker compose restart {{ qaldyk_restart | join(' ') }}
+          args:
+            chdir: "{{ qaldyk_app_dir }}"
+          vars:
+            qaldyk_restart: >-
+              {{ qaldyk_changed_configs.stdout_lines
+                 | map('regex_replace', '^([a-z]+)/.*$', '\1')
+                 | unique | list }}
+          when: qaldyk_restart | length > 0
+          changed_when: true
+
         - name: Дерекқор миграциялары
           ansible.builtin.command: docker compose exec -T django python manage.py migrate --noinput
           args:
