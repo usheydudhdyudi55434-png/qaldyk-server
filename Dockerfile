@@ -1,17 +1,8 @@
 FROM python:3.13-slim
 
-# Commit the image was built from; shown by /healthz/ and the qaldyk_app_info metric
-ARG APP_VERSION=dev
-
-LABEL org.opencontainers.image.title="qaldyk-server" \
-      org.opencontainers.image.description="Qaldyq: smart waste collection for Almaty" \
-      org.opencontainers.image.source="https://github.com/usheydudhdyudi55434-png/qaldyk-server" \
-      org.opencontainers.image.revision="${APP_VERSION}"
-
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    APP_VERSION=${APP_VERSION}
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 
@@ -27,6 +18,15 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 RUN django-admin compilemessages --ignore=.venv
+
+# Commit the image was built from; shown by /healthz/ and the qaldyk_app_info metric.
+# Declared last: it changes on every build and would otherwise void the cache above.
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+LABEL org.opencontainers.image.title="qaldyk-server" \
+      org.opencontainers.image.description="Qaldyq: smart waste collection for Almaty" \
+      org.opencontainers.image.source="https://github.com/usheydudhdyudi55434-png/qaldyk-server" \
+      org.opencontainers.image.revision="${APP_VERSION}"
 
 EXPOSE 8000
 
