@@ -5,7 +5,7 @@ djangorestframework==3.18.1
 pillow==13.0.0
 prometheus-client==0.26.0
 psycopg-binary==3.3.6
-psycopg==3.3.6
+psycopg==3.3.9
 sqlparse==0.6.0
 tzdata==2026.4
 pywebpush==2.0.3
