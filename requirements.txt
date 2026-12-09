@@ -7,6 +7,6 @@ prometheus-client==0.26.0
 psycopg-binary==3.3.6
 psycopg==3.3.6
 sqlparse==0.6.0
-tzdata==2026.4
+tzdata==2026.6
 pywebpush==2.0.3
 segno==1.6.1
